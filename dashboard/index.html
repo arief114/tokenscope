@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TokenScope — the pre-token launch radar</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="mark">TS</div>
+    <div>
+      <h1>TokenScope</h1>
+      <p class="tag">The pre-token launch radar — which protocol is worth farming next, and what to do about it.</p>
+    </div>
+  </div>
+  <div class="meta" id="meta"></div>
+</header>
+<main>
+  <section class="stats" id="stats" aria-label="Board statistics"></section>
+
+  <section class="controls" aria-label="Board controls">
+    <input id="q" type="search" placeholder="Search a protocol…" autocomplete="off" aria-label="Search protocols">
+    <select id="cat" aria-label="Filter by category"></select>
+    <select id="chain" aria-label="Filter by chain"></select>
+    <select id="sort" aria-label="Sort the board">
+      <option value="rank">Sort: rank</option>
+      <option value="implied">Sort: implied value</option>
+      <option value="tvl">Sort: TVL</option>
+      <option value="change">Sort: 7-day change</option>
+      <option value="age">Sort: age</option>
+    </select>
+    <label class="check"><input id="watch" type="checkbox"> Watchlist only</label>
+    <button id="reset" type="button">Reset</button>
+  </section>
+
+  <section id="detail" class="detail" hidden></section>
+
+  <section class="boardwrap">
+    <h2 id="board-title">Ranked board</h2>
+    <p class="hint" id="board-count"></p>
+    <table class="board" id="board">
+      <thead><tr>
+        <th class="num">#</th><th>Protocol</th><th>Category</th><th>Chains</th>
+        <th class="num">TVL</th><th class="num">7d</th><th class="num">Implied value</th><th>Score</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+
+  <section class="livewrap" id="live">
+    <h2>Already trading — the market's own values</h2>
+    <p class="hint">These protocols already have a token that trades, so the board does not rank them. Their market caps are the comparables the model is built from.</p>
+    <table class="board" id="live">
+      <thead><tr>
+        <th>Protocol</th><th>Category</th><th>Chains</th>
+        <th class="num">TVL</th><th class="num">Market cap</th><th class="num">7d</th>
+      </tr></thead>
+      <tbody id="live-rows"></tbody>
+    </table>
+  </section>
+
+  <section class="method">
+    <h2>How the value is worked out</h2>
+    <div id="formula"></div>
+    <h3>Category multiples in this snapshot</h3>
+    <p class="hint">Each multiple is the median market-cap-to-TVL ratio of the live-token protocols in that category (three or more of them), else the median across all live-token protocols. Clamped to 0.05–1.50.</p>
+    <table class="board small" id="multiples">
+      <thead><tr><th>Category</th><th class="num">Live comparables</th><th class="num">Multiple</th><th>Basis</th></tr></thead>
+      <tbody id="mult-rows"></tbody>
+    </table>
+    <p class="note" id="caveat"></p>
+  </section>
+</main>
+<footer>
+  <p>TokenScope ranks protocols that record no token, by an implied launch value derived only from the snapshot's own figures. A protocol that records no token may still have one its record does not carry.</p>
+</footer>
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
