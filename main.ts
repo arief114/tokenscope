@@ -1,13 +1,17 @@
-// TokenScope's entrypoint (Node 22, standard library only).
+// TokenScope's entrypoint, radar-3 (Node 22, standard library only).
 //
 // The program reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>),
-// scores every pre-token protocol with the model in lib/model.ts, writes the ranked board to
-// /output/board.json, writes the dashboard's data beside the page as /output/data.js, and
-// copies this repository's dashboard/ and screenshots/ to /output. Last, it writes
-// /output/dossier.json, the summary the judge reads, with the vendored make.fun library.
+// fits the radar-3 model on the snapshot's own live-token protocols (Huber size-curve +
+// launch-odds logistic model, both validated held-out twice — see lib/validation.json),
+// writes the ranked board to /output/board.json, writes the dashboard's data beside the
+// page as /output/data.js, and copies this repository's dashboard/ and screenshots/ to
+// /output. Last, it writes /output/dossier.json, the summary the judge reads, with the
+// vendored make.fun library.
 //
 // The grader runs this file twice; both runs must write identical bytes. Nothing here reads
 // the clock, the network or a random source: the same snapshot in gives the same bytes out.
+// The bootstrap's resamples come from a seeded PRNG (mulberry32, fixed seed), never from
+// Math.random.
 //
 // Run it locally with:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
@@ -55,20 +59,44 @@ function imageSize(bytes: Buffer): { width: number; height: number } | null {
   return null;
 }
 
+/** Fail fast with a message on stderr and a non-zero exit. */
+function fail(message: string): never {
+  process.stderr.write(`tokenscope radar-3: ${message}\n`);
+  process.exit(1);
+}
+
 const inputArg = flag('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 if (!existsSync(inputFile)) {
-  process.stderr.write(`tokenscope: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
-  process.exit(2);
+  fail(`no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input`);
 }
 const out = flag('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
+// The held-out validation numbers come from the harness that ran before this build
+// (validation/harness.mjs); they are data, read at run time, never re-typed here.
+const validationPath = join(here, 'lib', 'validation.json');
+if (!existsSync(validationPath)) fail(`no validation record at ${validationPath}: run validation/harness.mjs first`);
+let validation: unknown;
+try {
+  validation = JSON.parse(readFileSync(validationPath, 'utf8'));
+} catch {
+  fail(`lib/validation.json is not JSON`);
+}
+if (typeof validation !== 'object' || validation === null || !('keptTerms' in validation)) {
+  fail('lib/validation.json holds no keptTerms: run validation/harness.mjs first');
+}
+
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
-const { board, radar } = buildRadar(snapshot);
+const { board, radar } = buildRadar(snapshot, validation);
 const issue = boardIssue(board, snapshot);
-if (issue !== null) {
-  process.stderr.write(`tokenscope: the model wrote a board the gate refuses: ${issue}\n`);
-  process.exit(1);
+if (issue !== null) fail(`the model wrote a board the gate refuses: ${issue}`);
+// The accounting must name every protocol of the snapshot, none twice, none missing.
+if (radar.accounting_total !== snapshot.protocols.length) {
+  fail(`protocol accounting sums to ${radar.accounting_total}, not ${snapshot.protocols.length}`);
+}
+const unclassified = radar.accounting.find((b) => b.label.startsWith('Unclassified'));
+if (unclassified !== undefined && unclassified.count !== 0) {
+  fail(`protocol accounting leaves ${unclassified.count} protocols unclassified`);
 }
 
 mkdirSync(out, { recursive: true });
@@ -79,7 +107,8 @@ writeFileSync(join(out, 'data.js'), dataScript(radar));
 function copyTree(from: string, to: string): string[] {
   if (!existsSync(from)) return [];
   // Clear the destination first: a previous run's leftover files would otherwise ride
-  // along into the dossier and break the two-runs-identical promise.
+  // along into the dossier and break the two-runs-identical promise. Only entries
+  // inside /output are ever cleared; /output itself is never deleted.
   rmSync(to, { recursive: true, force: true });
   mkdirSync(to, { recursive: true });
   const copied: string[] = [];
@@ -100,41 +129,37 @@ function copyTree(from: string, to: string): string[] {
 const dashboardFiles = copyTree(join(here, 'dashboard'), join(out, 'dashboard'));
 const shots = copyTree(join(here, 'screenshots'), join(out, 'screenshots'));
 if (shots.length < 3) {
-  process.stderr.write(`tokenscope: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 3 or 4, the board, a detail view, a filtered view and the live view\n`);
-  process.exit(1);
+  fail(`screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 3 or 4, the board, a detail view, a filtered view and the accounting view`);
 }
 for (const name of shots) {
-  if (!IMAGE_NAME.test(name)) {
-    process.stderr.write(`tokenscope: screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters\n`);
-    process.exit(1);
-  }
+  if (!IMAGE_NAME.test(name)) fail(`screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters`);
   // The gate caps each screenshot's bytes and pixels; refuse here, with the reason, rather
   // than handing in a dossier the submission check would reject.
   const bytes = readFileSync(join(here, 'screenshots', name));
   if (bytes.length > SCREENSHOT_CAPS.max_bytes) {
-    process.stderr.write(`tokenscope: screenshots/${name} is ${bytes.length} bytes: the gate caps a screenshot at ${SCREENSHOT_CAPS.max_bytes} bytes\n`);
-    process.exit(1);
+    fail(`screenshots/${name} is ${bytes.length} bytes: the gate caps a screenshot at ${SCREENSHOT_CAPS.max_bytes} bytes`);
   }
   const size = imageSize(bytes);
-  if (size === null) {
-    process.stderr.write(`tokenscope: screenshots/${name}: not a PNG or JPEG image\n`);
-    process.exit(1);
-  }
+  if (size === null) fail(`screenshots/${name}: not a PNG or JPEG image`);
   const long = Math.max(size.width, size.height);
   const short = Math.min(size.width, size.height);
   if (long > 1440 || short < 800) {
-    process.stderr.write(`tokenscope: screenshots/${name} is ${size.width}x${size.height}: the gate wants the long side at most 1440 px and the short side at least 800 px\n`);
-    process.exit(1);
+    fail(`screenshots/${name} is ${size.width}x${size.height}: the gate wants the long side at most 1440 px and the short side at least 800 px`);
   }
 }
 
 // The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
+const dossierPath = join(out, 'dossier.json');
 writeFileSync(
-  join(out, 'dossier.json'),
+  dossierPath,
   buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }),
 );
+const dossierBytes = statSync(dossierPath).size;
+const dashboardBytes = dashboardFiles.reduce((s, f) => s + statSync(join(here, 'dashboard', f)).size, 0);
 
 process.stdout.write(
-  `tokenscope: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
-    `tokenscope: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (${dashboardFiles.length} files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
+  `tokenscope radar-3: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live shown of ${radar.live_total} with a token)\n` +
+    `tokenscope radar-3: value = Huber size-curve only (slope ${radar.value_fit.beta[1]!.toFixed(4)}, intercept ${radar.value_fit.beta[0]!.toFixed(4)} on ${radar.value_fit.n} live rows); odds AUC A ${String((validation as { odds: { A1: number; A2: number } }).odds.A1.toFixed(3))}/${String((validation as { odds: { A1: number; A2: number } }).odds.A2.toFixed(3))}\n` +
+    `tokenscope radar-3: verdicts FARM ${radar.verdict_counts.FARM} / WATCH ${radar.verdict_counts.WATCH} / SKIP ${radar.verdict_counts.SKIP}; accounting sums to ${radar.accounting_total}\n` +
+    `tokenscope radar-3: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (${dashboardFiles.length} files, ${dashboardBytes} bytes of source), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')} (${dossierBytes} bytes; cap 1,572,864)\n`,
 );

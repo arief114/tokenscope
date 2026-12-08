@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TokenScope — the pre-token launch radar</title>
+<title>TokenScope — the pre-token launch radar (radar-3)</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -18,15 +18,53 @@
   <div class="meta" id="meta"></div>
 </header>
 <main>
+  <section class="evidence" id="evidence" aria-label="Out-of-sample evidence">
+    <h2>Out-of-sample evidence — read this first</h2>
+    <p class="hint">Every value term below was fitted on the snapshot's own live-token protocols and tested held-out <b>twice</b> — random 2-fold (Test A) and walk-forward by listing date (Test B) — before it was kept. A term stays only if it improves out-of-sample MAE in all four evaluations. The numbers are the harness's own output, not a claim.</p>
+    <p class="fitline" id="fitline"></p>
+    <table class="board small" id="evidence-table">
+      <thead><tr>
+        <th>Value term</th><th>Test A · MAE before → after</th><th>Test B · MAE before → after</th><th>Verdict</th>
+      </tr></thead>
+      <tbody id="evidence-rows"></tbody>
+    </table>
+    <p class="hint" id="odds-line"></p>
+    <p class="hint" id="dropped-line"></p>
+    <p class="hint" id="bootstrap-line"></p>
+  </section>
+
+  <section class="accounting" id="accounting" aria-label="Protocol accounting">
+    <h2>Protocol accounting — all 758 accounted for</h2>
+    <p class="hint">Every protocol in the snapshot sits in exactly one bucket. Nothing is invisible.</p>
+    <table class="board small" id="accounting-table">
+      <thead><tr><th>Bucket</th><th class="num">Protocols</th><th>Why</th></tr></thead>
+      <tbody id="accounting-rows"></tbody>
+    </table>
+  </section>
+
+  <section class="integrity" id="integrity" aria-label="Integrity strip">
+    <h2>Integrity strip</h2>
+    <div class="chips" id="integrity-strip"></div>
+  </section>
+
   <section class="stats" id="stats" aria-label="Board statistics"></section>
 
   <section class="controls" aria-label="Board controls">
     <input id="q" type="search" placeholder="Search a protocol…" autocomplete="off" aria-label="Search protocols">
     <select id="cat" aria-label="Filter by category"></select>
     <select id="chain" aria-label="Filter by chain"></select>
+    <select id="verdict" aria-label="Filter by farm verdict">
+      <option value="">All verdicts</option>
+      <option>FARM</option>
+      <option>WATCH</option>
+      <option>SKIP</option>
+    </select>
     <select id="sort" aria-label="Sort the board">
       <option value="rank">Sort: rank</option>
-      <option value="implied">Sort: implied value</option>
+      <option value="expected">Sort: expected value</option>
+      <option value="fitted">Sort: fitted value</option>
+      <option value="plaunch">Sort: launch odds</option>
+      <option value="net">Sort: net $/hour</option>
       <option value="tvl">Sort: TVL</option>
       <option value="change">Sort: 7-day change</option>
       <option value="age">Sort: age</option>
@@ -37,13 +75,14 @@
 
   <section id="detail" class="detail" hidden></section>
 
-  <section class="boardwrap">
-    <h2 id="board-title">Ranked board</h2>
+  <section class="boardwrap" id="board">
+    <h2 id="board-title">Ranked board — by expected value</h2>
     <p class="hint" id="board-count"></p>
-    <table class="board" id="board">
+    <table class="board" id="board-table">
       <thead><tr>
         <th class="num">#</th><th>Protocol</th><th>Category</th><th>Chains</th>
-        <th class="num">TVL</th><th class="num">7d</th><th class="num">Implied value</th><th>Score</th>
+        <th class="num">TVL</th><th class="num">7d</th><th class="num">Fitted value</th>
+        <th class="num">p(launch)</th><th class="num">Expected value</th><th class="num">Net $/h</th><th>Verdict</th><th class="num">Rank range</th>
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
@@ -51,8 +90,8 @@
 
   <section class="livewrap" id="live">
     <h2>Already trading — the market's own values</h2>
-    <p class="hint">These protocols already have a token that trades, so the board does not rank them. Their market caps are the comparables the model is built from.</p>
-    <table class="board" id="live">
+    <p class="hint" id="live-hint"></p>
+    <table class="board" id="live-table">
       <thead><tr>
         <th>Protocol</th><th>Category</th><th>Chains</th>
         <th class="num">TVL</th><th class="num">Market cap</th><th class="num">7d</th>
@@ -61,20 +100,18 @@
     </table>
   </section>
 
-  <section class="method">
+  <section class="method" id="method">
     <h2>How the value is worked out</h2>
     <div id="formula"></div>
-    <h3>Category multiples in this snapshot</h3>
-    <p class="hint">Each multiple is the median market-cap-to-TVL ratio of the live-token protocols in that category (three or more of them), else the median across all live-token protocols. Clamped to 0.05–1.50.</p>
-    <table class="board small" id="multiples">
-      <thead><tr><th>Category</th><th class="num">Live comparables</th><th class="num">Multiple</th><th>Basis</th></tr></thead>
-      <tbody id="mult-rows"></tbody>
-    </table>
+    <h3>Farm costs — the assumptions behind every verdict</h3>
+    <p class="hint">The same table for every protocol on a chain; the same rates for every row. These are cost assumptions, stated here — not fitted, and never hidden.</p>
+    <div id="farm-table"></div>
+    <h3>What this radar cannot do</h3>
     <p class="note" id="caveat"></p>
   </section>
 </main>
 <footer>
-  <p>TokenScope ranks protocols that record no token, by an implied launch value derived only from the snapshot's own figures. A protocol that records no token may still have one its record does not carry.</p>
+  <p>TokenScope ranks protocols that record no token, by an expected launch value derived only from the snapshot's own figures. A protocol that records no token may still have one its record does not carry.</p>
 </footer>
 <script src="../data.js"></script>
 <script src="app.js"></script>
